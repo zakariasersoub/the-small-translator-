@@ -89,9 +89,15 @@ def place_near(rect: tuple[int, int, int, int], size: tuple[int, int]) -> tuple[
 class TranslationOverlay:
     """نافذة بلا إطار دائمة الظهور تعرض الترجمة في مكانها."""
 
-    def __init__(self, root: tk.Misc, on_pin_change: Callable[[bool], None] | None = None) -> None:
+    def __init__(
+        self,
+        root: tk.Misc,
+        on_pin_change: Callable[[bool], None] | None = None,
+        on_exit: Callable[[], None] | None = None,
+    ) -> None:
         self.root = root
         self.on_pin_change = on_pin_change
+        self.on_exit = on_exit
         self.win = tk.Toplevel(root)
         self.win.withdraw()
         self.win.overrideredirect(True)
@@ -127,6 +133,17 @@ class TranslationOverlay:
 
         self.win.bind("<Enter>", self._on_enter)
         self.win.bind("<Leave>", self._on_leave)
+        self.win.bind("<Button-3>", self._on_right_click)
+
+    def _on_right_click(self, event: tk.Event) -> None:
+        menu = tk.Menu(self.win, tearoff=0)
+        menu.add_command(label="إغلاق البطاقة", command=lambda: self.hide(force=True))
+        if self.on_exit:
+            menu.add_command(label="❌ إغلاق الأداة  (Ctrl+Alt+X)", command=self.on_exit)
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            menu.grab_release()
 
     @property
     def pinned(self) -> bool:

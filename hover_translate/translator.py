@@ -98,7 +98,7 @@ class Translator:
     def _clean(text: str) -> str:
         return " ".join(text.replace("\u00ad", "").split()).strip()
 
-    def _google(self, text: str, src: str, tgt: str) -> str:
+    def _google_chunks(self, text: str, src: str, tgt: str) -> list[str]:
         params = {
             "client": "gtx",
             "sl": src,
@@ -107,14 +107,65 @@ class Translator:
             "q": text,
         }
         url = "https://translate.googleapis.com/translate_a/single?" + urllib.parse.urlencode(params)
-        resp = self.session.get(url, timeout=6)
+        resp = self.session.get(url, timeout=8)
         resp.raise_for_status()
         data = resp.json()
         chunks = data[0] if isinstance(data, list) and data else []
-        translated = "".join(str(part[0]) for part in chunks if part and part[0])
+        return [str(part[0]).strip() for part in chunks if part and part[0]]
+
+    def _google(self, text: str, src: str, tgt: str) -> str:
+        translated = "".join(self._google_chunks(text, src, tgt))
         if not translated:
             raise ValueError("استجابة ترجمة فارغة")
         return translated.strip()
+
+    def translate_batch(
+        self, texts: list[str], src: str = "en", tgt: str = "ar"
+    ) -> list[str]:
+        """ترجمة عدة أسطر في طلبات قليلة مع استخدام الذاكرة المحلية، بنفس الترتيب."""
+        cleaned = [self._clean(t) for t in texts]
+        out = [""] * len(cleaned)
+        todo: list[int] = []
+        for i, text in enumerate(cleaned):
+            if not text:
+                continue
+            cached = self.cache.get(src, tgt, text)
+            if cached:
+                out[i] = cached[0]
+            else:
+                todo.append(i)
+
+        # تجميع الأسطر غير المحفوظة في مجموعات صغيرة (يُفصل بينها بسطر جديد)
+        groups: list[list[int]] = []
+        current: list[int] = []
+        length = 0
+        for i in todo:
+            extralen = len(cleaned[i]) + 1
+            if current and (length + extralen > 900 or len(current) >= 15):
+                groups.append(current)
+                current, length = [], 0
+            current.append(i)
+            length += extralen
+        if current:
+            groups.append(current)
+
+        for group in groups:
+            joined = "\n".join(cleaned[i] for i in group)
+            chunks: list[str] = []
+            try:
+                chunks = self._google_chunks(joined, src, tgt)
+            except Exception:  # noqa: BLE001 - يعود للترجمة الفردية مع البديل
+                chunks = []
+            if len(chunks) == len(group):
+                for i, tr in zip(group, chunks):
+                    if tr:
+                        out[i] = tr
+                        self.cache.put(src, tgt, cleaned[i], tr, "Google")
+                continue
+            for i in group:
+                res = self.translate_sync(cleaned[i], src, tgt)
+                out[i] = res.translated if not res.error else cleaned[i]
+        return out
 
     def _mymemory(self, text: str, src: str, tgt: str) -> str:
         langpair = f"{src}|{tgt}"

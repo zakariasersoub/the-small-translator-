@@ -45,6 +45,7 @@ HOTKEY_SELECTION = 0x5402  # Ctrl+Alt+Q
 HOTKEY_PDF = 0x5403  # Ctrl+Alt+P
 HOTKEY_SETTINGS = 0x5404  # Ctrl+Alt+S
 HOTKEY_MODE = 0x5405  # Ctrl+Alt+M
+HOTKEY_EXIT = 0x5406  # Ctrl+Alt+X
 TRAY_MSG = win32con.WM_USER + 101
 # ثوابت Shell_NotifyIcon غير المعرّفة في pywin32
 NIM_ADD, NIM_MODIFY, NIM_DELETE = 0x0, 0x1, 0x2
@@ -98,7 +99,7 @@ class App:
         except tk.TclError:
             pass
 
-        self.overlay = TranslationOverlay(self.root)
+        self.overlay = TranslationOverlay(self.root, on_exit=self.shutdown)
         self.overlay.show_original = bool(self.config.get().show_original)
         self._own_hwnds: list[int] = [int(self.overlay.win.winfo_id())]
         self.pdf_viewer: PdfViewer | None = None
@@ -288,7 +289,7 @@ class App:
 
     def handle_word_hit(self, hit: WordHit) -> None:
         cfg = self.config.get()
-        sticky = hit.source.startswith("selection")
+        sticky = "selection" in hit.source
         self._current_rect = hit.rect
         self.overlay.show_loading(hit.rect, hit.text, sticky=sticky)
 
@@ -376,6 +377,7 @@ class App:
             (HOTKEY_PDF, win32con.MOD_CONTROL | win32con.MOD_ALT, 0x50),  # P
             (HOTKEY_SETTINGS, win32con.MOD_CONTROL | win32con.MOD_ALT, 0x53),  # S
             (HOTKEY_MODE, win32con.MOD_CONTROL | win32con.MOD_ALT, 0x4D),  # M
+            (HOTKEY_EXIT, win32con.MOD_CONTROL | win32con.MOD_ALT, 0x58),  # X
         ]
         for hid, mods, vk in hotkeys:
             try:
@@ -433,6 +435,8 @@ class App:
                 self.post(self.show_settings)
             elif wparam == HOTKEY_MODE:
                 self.post(self.cycle_mode)
+            elif wparam == HOTKEY_EXIT:
+                self.post(self.shutdown)
             return 0
         return win32gui.DefWindowProc(hwnd, msg, wparam, lparam)
 
@@ -448,7 +452,7 @@ class App:
             flags = win32con.MF_STRING | (win32con.MF_CHECKED if cfg.mode == key else 0)
             win32gui.AppendMenu(menu, flags, 10 + idx, ("● " if cfg.mode == key else "○ ") + MODE_LABELS[key])
         win32gui.AppendMenu(menu, win32con.MF_SEPARATOR, 0, "")
-        win32gui.AppendMenu(menu, win32con.MF_STRING, 5, "❌ خروج")
+        win32gui.AppendMenu(menu, win32con.MF_STRING, 5, "❌ إغلاق الأداة  (Ctrl+Alt+X)")
         x, y = win32api.GetCursorPos()
         previous_fg = win32gui.GetForegroundWindow()
         try:
@@ -503,6 +507,9 @@ class App:
                 self.root,
                 self.config,
                 on_word_hit=self.handle_word_hit,
+                on_dismiss_selection=self._dismiss_selection_card,
+                on_exit=self.shutdown,
+                translator=self.translator,
                 pdf_path=path,
             )
             self._own_hwnds.append(int(self.pdf_viewer.winfo_id()))
@@ -626,7 +633,8 @@ class SettingsWindow(tk.Toplevel):
 
         ttk.Label(f, text="الاختصارات: Ctrl+Alt+M تبديل الوضع  ·  Ctrl+Alt+T تشغيل/إيقاف\n"
                           "Ctrl+Alt+P فتح PDF  ·  Ctrl+Alt+Q ترجمة النص المحدد\n"
-                          "Ctrl+Alt+S الإعدادات  ·  Shift + تمرير لترجمة السطر",
+                          "Ctrl+Alt+S الإعدادات  ·  Ctrl+Alt+X إغلاق الأداة\n"
+                          "Shift + تمرير لترجمة السطر  ·  زر الماوس الأيمن للقائمة",
                   style="S.TLabel", foreground="#94a3b8", justify="right",
                   wraplength=410).grid(row=9, column=0, sticky="w", pady=14)
 
@@ -702,6 +710,8 @@ class SettingsWindow(tk.Toplevel):
             auto_hide_ms=int(self.hide_var.get()),
         )
         self.app.overlay.show_original = bool(self.show_orig_var.get())
+        if self.app.pdf_viewer is not None and self.app.pdf_viewer.winfo_exists():
+            self.app.pdf_viewer.sync_inline()
         self.status.configure(text="تم حفظ الإعدادات")
 
     def _clear_cache(self) -> None:
