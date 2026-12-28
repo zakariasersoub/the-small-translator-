@@ -15,7 +15,7 @@ from PIL import Image, ImageTk
 
 from .capture import WordHit, clean_word, _valid_word
 from .config import ConfigStore
-from .overlay import shape_arabic
+from .overlay import rtl_text, shape_arabic
 from .translator import Translator
 
 
@@ -87,22 +87,22 @@ class PdfViewer(tk.Toplevel):
         bar = ttk.Frame(self, style="Dark.TFrame", padding=8)
         bar.pack(fill="x")
 
-        ttk.Button(bar, text="📂 فتح PDF", style="Dark.TButton", command=self.open_file).pack(side="right", padx=3)
+        ttk.Button(bar, text=rtl_text("📂 فتح PDF"), style="Dark.TButton", command=self.open_file).pack(side="right", padx=3)
         ttk.Button(bar, text="−", style="Dark.TButton", width=3,
                    command=lambda: self.set_zoom(self.zoom - 0.2)).pack(side="left", padx=2)
         self.zoom_label = ttk.Label(bar, text="140%", style="Dark.TLabel", width=6, anchor="center")
         self.zoom_label.pack(side="left", padx=2)
         ttk.Button(bar, text="+", style="Dark.TButton", width=3,
                    command=lambda: self.set_zoom(self.zoom + 0.2)).pack(side="left", padx=2)
-        ttk.Button(bar, text="ملاءمة العرض", style="Dark.TButton",
+        ttk.Button(bar, text=rtl_text("ملاءمة العرض"), style="Dark.TButton",
                    command=self.fit_width).pack(side="left", padx=6)
 
         self.inline_var = tk.BooleanVar(value=bool(self.config.get().inline_pdf_translation))
-        ttk.Checkbutton(bar, text="ترجمة داخل الصفحة (الصفحة كاملة)", variable=self.inline_var,
+        ttk.Checkbutton(bar, text=rtl_text("ترجمة داخل الصفحة (الصفحة كاملة)"), variable=self.inline_var,
                         command=self._on_inline_toggle).pack(side="left", padx=8)
 
         self.hover_var = tk.BooleanVar(value=True)
-        ttk.Checkbutton(bar, text="ترجمة عند التمرير", variable=self.hover_var).pack(side="left", padx=4)
+        ttk.Checkbutton(bar, text=rtl_text("ترجمة عند التمرير"), variable=self.hover_var).pack(side="left", padx=4)
 
         self.page_label = ttk.Label(bar, text="— / —", style="Dark.TLabel")
         self.page_label.pack(side="right", padx=6)
@@ -113,7 +113,7 @@ class PdfViewer(tk.Toplevel):
 
         self.path_label = ttk.Label(
             self,
-            text="اسحب ملف PDF أو افتحه · مرّر لترجمة كلمة · اسحب لتحديد جملة · يمين للقائمة",
+            text=rtl_text("اسحب ملف PDF أو افتحه · مرّر لترجمة كلمة · اسحب لتحديد جملة · يمين للقائمة"),
             style="Dark.TLabel", anchor="w", padding=(12, 4),
         )
         self.path_label.pack(fill="x")
@@ -150,19 +150,19 @@ class PdfViewer(tk.Toplevel):
     def _on_right_click(self, event: tk.Event) -> None:
         menu = tk.Menu(self, tearoff=0)
         menu.add_command(
-            label="✔ ترجمة كل الصفحة داخلها",
+            label=rtl_text("✔ ترجمة كل الصفحة داخلها"),
             command=lambda: (self.inline_var.set(True), self._on_inline_toggle()),
         )
         menu.add_command(
-            label="إلغاء الترجمة داخل الصفحة",
+            label=rtl_text("إلغاء الترجمة داخل الصفحة"),
             command=lambda: (self.inline_var.set(False), self._on_inline_toggle()),
         )
         menu.add_separator()
-        menu.add_command(label="ترجمة النص المحدد", command=self._translate_current_selection)
+        menu.add_command(label=rtl_text("ترجمة النص المحدد"), command=self._translate_current_selection)
         menu.add_separator()
-        menu.add_command(label="إغلاق عارض PDF", command=self.withdraw)
+        menu.add_command(label=rtl_text("إغلاق عارض PDF"), command=self.withdraw)
         if self.on_exit:
-            menu.add_command(label="❌ إغلاق الأداة  (Ctrl+Alt+X)", command=self.on_exit)
+            menu.add_command(label=rtl_text("❌ إغلاق الأداة  (Ctrl+Alt+X)"), command=self.on_exit)
         try:
             menu.tk_popup(event.x_root, event.y_root)
         finally:
@@ -204,7 +204,7 @@ class PdfViewer(tk.Toplevel):
         try:
             doc = fitz.open(path)
         except Exception as exc:  # noqa: BLE001
-            self.path_label.configure(text=f"تعذّر فتح الملف: {exc}")
+            self.path_label.configure(text=rtl_text(f"تعذّر فتح الملف: {exc}"))
             return
         if self.doc:
             self.doc.close()
@@ -214,7 +214,7 @@ class PdfViewer(tk.Toplevel):
         self._cache.clear()
         self.dismiss_selection()
         self.config.add_recent_pdf(path)
-        self.path_label.configure(text=Path(path).name)
+        self.path_label.configure(text=rtl_text(Path(path).name))
         self.render_page()
 
     def go_page(self, n: int) -> None:

@@ -28,7 +28,7 @@ from .capture import (
     get_window_info,
 )
 from .config import APP_DIR, ConfigStore
-from .overlay import TranslationOverlay
+from .overlay import TranslationOverlay, rtl_text
 from .pdf_viewer import PdfViewer
 from .translator import TranslationCache, TranslationResult, Translator
 
@@ -474,7 +474,7 @@ class App:
             self.show_settings()
         elif cmd == 4:
             n = self.cache.clear()
-            messagebox.showinfo("HoverTranslate", f"تم مسح {n} ترجمة محفوظة")
+            messagebox.showinfo("HoverTranslate", rtl_text(f"تم مسح {n} ترجمة محفوظة"))
         elif cmd == 5:
             self.shutdown()
         elif 10 <= cmd < 10 + len(MODE_ORDER):
@@ -567,9 +567,9 @@ class SettingsWindow(tk.Toplevel):
         f.pack(fill="both", expand=True)
         f.columnconfigure(0, weight=1)
 
-        ttk.Label(f, text="أداة الترجمة الفورية بالماوس", style="S.TLabel",
+        ttk.Label(f, text=rtl_text("أداة الترجمة الفورية بالماوس"), style="S.TLabel",
                   font=("Segoe UI Semibold", 16)).grid(row=0, column=0, sticky="w", pady=(0, 4))
-        ttk.Label(f, text="ترجمة الكلمات عند التمرير أو الجمل عند التحديد، مباشرة في نفس المكان",
+        ttk.Label(f, text=rtl_text("ترجمة الكلمات عند التمرير أو الجمل عند التحديد، مباشرة في نفس المكان"),
                   style="S.TLabel", foreground="#94a3b8", wraplength=410, justify="right").grid(
                       row=1, column=0, sticky="w", pady=(0, 14)
                   )
@@ -579,23 +579,25 @@ class SettingsWindow(tk.Toplevel):
             ("الفرنسية", "fr"), ("الإسبانية", "es"), ("الألمانية", "de"),
             ("الإيطالية", "it"), ("التركية", "tr"), ("الروسية", "ru"),
         ]
-        self.src_var = tk.StringVar(value=dict((v, k) for k, v in langs).get(cfg.source_lang, "en"))
-        self.tgt_var = tk.StringVar(value=dict((v, k) for k, v in langs).get(cfg.target_lang, "ar"))
+        lang_display = [(rtl_text(name), code) for name, code in langs]
+        self._name_to_code = {disp: code for disp, code in lang_display}
+        self.src_var = tk.StringVar(value=next((d for d, c in lang_display if c == cfg.source_lang), "الإنجليزية"))
+        self.tgt_var = tk.StringVar(value=next((d for d, c in lang_display if c == cfg.target_lang), "العربية"))
         row = ttk.Frame(f, style="S.TFrame")
         row.grid(row=2, column=0, sticky="ew", pady=4)
-        ttk.Label(row, text="من:", style="S.TLabel").pack(side="right", padx=(0, 6))
-        ttk.Combobox(row, textvariable=self.src_var, values=[k for k, _ in langs],
+        ttk.Label(row, text=rtl_text("من:"), style="S.TLabel").pack(side="right", padx=(0, 6))
+        ttk.Combobox(row, textvariable=self.src_var, values=[d for d, _ in lang_display],
                      state="readonly", width=13, style="S.TCombobox").pack(side="right")
-        ttk.Label(row, text="إلى:", style="S.TLabel").pack(side="right", padx=(16, 6))
-        ttk.Combobox(row, textvariable=self.tgt_var, values=[k for k, _ in langs if k != "auto"],
+        ttk.Label(row, text=rtl_text("إلى:"), style="S.TLabel").pack(side="right", padx=(16, 6))
+        ttk.Combobox(row, textvariable=self.tgt_var, values=[d for d, _ in lang_display if d != lang_display[0][0]],
                      state="readonly", width=13, style="S.TCombobox").pack(side="right")
 
         self.mode_var = tk.StringVar(value=cfg.mode)
-        mode_box = ttk.LabelFrame(f, text="طريقة الترجمة (Ctrl+Alt+M للتبديل السريع)",
+        mode_box = ttk.LabelFrame(f, text=rtl_text("طريقة الترجمة (Ctrl+Alt+M للتبديل السريع)"),
                                   style="S.TFrame", padding=8)
         mode_box.grid(row=3, column=0, sticky="ew", pady=(10, 4))
         for key in MODE_ORDER:
-            ttk.Radiobutton(mode_box, text=MODE_LABELS[key], variable=self.mode_var,
+            ttk.Radiobutton(mode_box, text=rtl_text(MODE_LABELS[key]), variable=self.mode_var,
                             value=key, command=self._apply_mode,
                             style="S.TRadiobutton").pack(anchor="w", pady=2)
 
@@ -616,35 +618,35 @@ class SettingsWindow(tk.Toplevel):
             ("رسم الترجمة داخل صفحة PDF", self.inline_var, self._apply),
             ("تشغيل الأداة مع Windows", startup_var, lambda: self._set_startup(startup_var.get())),
         ]:
-            ttk.Checkbutton(checks, text=text, variable=var, command=cmd,
+            ttk.Checkbutton(checks, text=rtl_text(text), variable=var, command=cmd,
                             style="S.TCheckbutton").pack(anchor="w", pady=3)
 
         self.dwell_var = tk.IntVar(value=cfg.dwell_ms)
-        ttk.Label(f, text=f"زمن ثبات الماوس قبل الترجمة: {cfg.dwell_ms} مللي ثانية",
+        ttk.Label(f, text=rtl_text(f"زمن ثبات الماوس قبل الترجمة: {cfg.dwell_ms} مللي ثانية"),
                   style="S.TLabel").grid(row=5, column=0, sticky="w", pady=(8, 0))
         ttk.Scale(f, from_=60, to=600, variable=self.dwell_var, command=self._apply,
                   orient="horizontal").grid(row=6, column=0, sticky="ew")
 
         self.hide_var = tk.IntVar(value=cfg.auto_hide_ms)
-        ttk.Label(f, text=f"إخفاء البطاقة تلقائياً بعد: {cfg.auto_hide_ms // 1000} ثوانٍ",
+        ttk.Label(f, text=rtl_text(f"إخفاء البطاقة تلقائياً بعد: {cfg.auto_hide_ms // 1000} ثوانٍ"),
                   style="S.TLabel").grid(row=7, column=0, sticky="w", pady=(8, 0))
         ttk.Scale(f, from_=1500, to=15000, variable=self.hide_var, command=self._apply,
                   orient="horizontal").grid(row=8, column=0, sticky="ew")
 
-        ttk.Label(f, text="الاختصارات: Ctrl+Alt+M تبديل الوضع  ·  Ctrl+Alt+T تشغيل/إيقاف\n"
-                          "Ctrl+Alt+P فتح PDF  ·  Ctrl+Alt+Q ترجمة النص المحدد\n"
-                          "Ctrl+Alt+S الإعدادات  ·  Ctrl+Alt+X إغلاق الأداة\n"
-                          "Shift + تمرير لترجمة السطر  ·  زر الماوس الأيمن للقائمة",
+        ttk.Label(f, text=rtl_text("الاختصارات: Ctrl+Alt+M تبديل الوضع  ·  Ctrl+Alt+T تشغيل/إيقاف\n"
+                                  "Ctrl+Alt+P فتح PDF  ·  Ctrl+Alt+Q ترجمة النص المحدد\n"
+                                  "Ctrl+Alt+S الإعدادات  ·  Ctrl+Alt+X إغلاق الأداة\n"
+                                  "Shift + تمرير لترجمة السطر  ·  زر الماوس الأيمن للقائمة"),
                   style="S.TLabel", foreground="#94a3b8", justify="right",
                   wraplength=410).grid(row=9, column=0, sticky="w", pady=14)
 
         btns = ttk.Frame(f, style="S.TFrame")
         btns.grid(row=10, column=0, sticky="ew")
-        ttk.Button(btns, text="📂 فتح PDF", style="S.TButton",
+        ttk.Button(btns, text=rtl_text("📂 فتح PDF"), style="S.TButton",
                    command=self.app.open_pdf).pack(side="right", padx=4)
-        ttk.Button(btns, text="🗑 مسح الذاكرة", style="S.TButton",
+        ttk.Button(btns, text=rtl_text("🗑 مسح الذاكرة"), style="S.TButton",
                    command=self._clear_cache).pack(side="right", padx=4)
-        ttk.Button(btns, text="✔ حفظ وإغلاق", style="S.TButton",
+        ttk.Button(btns, text=rtl_text("✔ حفظ وإغلاق"), style="S.TButton",
                    command=self.withdraw).pack(side="left", padx=4)
         self.status = ttk.Label(f, text="", style="S.TLabel", foreground="#38bdf8")
         self.status.grid(row=11, column=0, sticky="w", pady=10)
@@ -695,12 +697,9 @@ class SettingsWindow(tk.Toplevel):
             pass
 
     def _apply(self, _value: object = None) -> None:
-        names = {"تلقائي": "auto", "الإنجليزية": "en", "العربية": "ar", "الفرنسية": "fr",
-                 "الإسبانية": "es", "الألمانية": "de", "الإيطالية": "it", "التركية": "tr",
-                 "الروسية": "ru"}
         self.app.config.update(
-            source_lang=names.get(self.src_var.get(), "en"),
-            target_lang=names.get(self.tgt_var.get(), "ar"),
+            source_lang=self._name_to_code.get(self.src_var.get(), "en"),
+            target_lang=self._name_to_code.get(self.tgt_var.get(), "ar"),
             enabled=self.enabled_var.get(),
             ocr_enabled=self.ocr_var.get(),
             speak_on_translate=self.speak_var.get(),
@@ -712,8 +711,8 @@ class SettingsWindow(tk.Toplevel):
         self.app.overlay.show_original = bool(self.show_orig_var.get())
         if self.app.pdf_viewer is not None and self.app.pdf_viewer.winfo_exists():
             self.app.pdf_viewer.sync_inline()
-        self.status.configure(text="تم حفظ الإعدادات")
+        self.status.configure(text=rtl_text("تم حفظ الإعدادات"))
 
     def _clear_cache(self) -> None:
         n = self.app.cache.clear()
-        self.status.configure(text=f"تم مسح {n} ترجمة محفوظة")
+        self.status.configure(text=rtl_text(f"تم مسح {n} ترجمة محفوظة"))

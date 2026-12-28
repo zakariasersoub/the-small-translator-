@@ -12,7 +12,9 @@ try:
     from bidi.algorithm import get_display
 
     def shape_arabic(text: str, rtl: bool = True) -> str:
-        """تشكيل سطر واحد فقط بترتيب بصري RTL دون عكس ترتيب الأسطر."""
+        """تشكيل كل سطر على حدة بترتيب بصري RTL دون عكس ترتيب الأسطر."""
+        if "\n" in text:
+            return "\n".join(shape_arabic(line, rtl=rtl) for line in text.split("\n"))
         if not any("\u0600" <= ch <= "\u06ff" for ch in text):
             return text
         try:
@@ -23,6 +25,15 @@ except ImportError:  # pragma: no cover
 
     def shape_arabic(text: str, rtl: bool = True) -> str:
         return text
+
+
+def rtl_text(text: str) -> str:
+    """تشكيل النص العربي لعرضه بترتيب RTL صحيح داخل أدوات Tk (التي لا تدعم RTL)."""
+    if "\n" in text:
+        return "\n".join(rtl_text(line) for line in text.split("\n"))
+    if any("\u0600" <= ch <= "\u06ff" for ch in text):
+        return shape_arabic(text, rtl=True)
+    return text
 
 
 BG = "#111827"
@@ -137,9 +148,9 @@ class TranslationOverlay:
 
     def _on_right_click(self, event: tk.Event) -> None:
         menu = tk.Menu(self.win, tearoff=0)
-        menu.add_command(label="إغلاق البطاقة", command=lambda: self.hide(force=True))
+        menu.add_command(label=rtl_text("إغلاق البطاقة"), command=lambda: self.hide(force=True))
         if self.on_exit:
-            menu.add_command(label="❌ إغلاق الأداة  (Ctrl+Alt+X)", command=self.on_exit)
+            menu.add_command(label=rtl_text("❌ إغلاق الأداة  (Ctrl+Alt+X)"), command=self.on_exit)
         try:
             menu.tk_popup(event.x_root, event.y_root)
         finally:
@@ -234,7 +245,8 @@ class TranslationOverlay:
         avail_w = max_w - pad * 2
 
         rtl = any("\u0600" <= ch <= "\u06ff" for ch in translated) or loading
-        orig_display = (self._wrap_pixels(original, self.orig_font, avail_w, 2)
+        orig_rtl = any("\u0600" <= ch <= "\u06ff" for ch in original)
+        orig_display = (self._wrap_pixels(original, self.orig_font, avail_w, 2, rtl=orig_rtl)
                         if self.show_original else [])
         trans_text = "جارٍ الترجمة..." if loading else translated
         trans_lines = self._wrap_pixels(trans_text, self.trans_font, avail_w, 8, rtl=rtl)
@@ -247,7 +259,7 @@ class TranslationOverlay:
         w = int(min(max_w, max(min_w, widest + pad * 2)))
         # إعادة التغليف على العرض النهائي للبطاقة
         inner_w = w - pad * 2
-        orig_display = (self._wrap_pixels(original, self.orig_font, inner_w, 2)
+        orig_display = (self._wrap_pixels(original, self.orig_font, inner_w, 2, rtl=orig_rtl)
                         if self.show_original else [])
         trans_lines = self._wrap_pixels(trans_text, self.trans_font, inner_w, 8, rtl=rtl)
 
@@ -275,8 +287,12 @@ class TranslationOverlay:
             round_rect(8, y, w - 8, y + orig_h, 7, fill=BG_INNER, outline="")
             for i, line in enumerate(orig_display):
                 c.create_text(
-                    pad, y + 3 + i * self.orig_line_h + self.orig_line_h // 2,
-                    anchor="w", text=line, fill=TEXT_SUB, font=self.orig_font, justify="left",
+                    (w - pad) if orig_rtl else pad,
+                    y + 3 + i * self.orig_line_h + self.orig_line_h // 2,
+                    anchor="e" if orig_rtl else "w",
+                    text=shape_arabic(line, rtl=orig_rtl) if orig_rtl else line,
+                    fill=TEXT_SUB, font=self.orig_font,
+                    justify="right" if orig_rtl else "left",
                 )
             y += orig_h + 8
         else:
@@ -304,7 +320,7 @@ class TranslationOverlay:
             color = ACCENT if (key == "pin" and self._pinned) else TEXT_SUB
             tag = f"btn_{key}"
             round_rect(bx, by + 5, bx + bw, h - 7, 6, fill="#1e293b", outline="", tags=tag)
-            c.create_text(bx + bw // 2, by + footer_h // 2, text=label, fill=color,
+            c.create_text(bx + bw // 2, by + footer_h // 2, text=rtl_text(label), fill=color,
                           font=self.btn_font, tags=tag)
             c.tag_bind(tag, "<Button-1>", lambda _e, k=key: self._button_action(k))
             bx += bw + 6
