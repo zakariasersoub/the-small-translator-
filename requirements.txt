@@ -1,0 +1,10 @@
+pywin32
+psutil
+Pillow
+requests
+PyMuPDF
+uiautomation
+arabic-reshaper
+python-bidi
+rapidocr-onnxruntime
+tkinterdnd2
