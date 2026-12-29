@@ -7,22 +7,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 from typing import Callable
 
-try:
-    import arabic_reshaper
-    from bidi.algorithm import get_display
-
-    def shape_arabic(text: str, rtl: bool = True) -> str:
-        """تشكيل سطر واحد فقط بترتيب بصري RTL دون عكس ترتيب الأسطر."""
-        if not any("\u0600" <= ch <= "\u06ff" for ch in text):
-            return text
-        try:
-            return get_display(arabic_reshaper.reshape(text), base_dir="R" if rtl else None)
-        except Exception:  # noqa: BLE001
-            return text
-except ImportError:  # pragma: no cover
-
-    def shape_arabic(text: str, rtl: bool = True) -> str:
-        return text
+from .rtl import get_photo, has_arabic, text_width
 
 
 BG = "#111827"
@@ -203,17 +188,27 @@ class TranslationOverlay:
 
         threading.Thread(target=run, daemon=True).start()
 
-    @staticmethod
     def _wrap_pixels(
-        text: str, font: tkfont.Font, max_px: int, max_lines: int = 8, rtl: bool = False
+        self,
+        text: str,
+        font: tkfont.Font,
+        max_px: int,
+        max_lines: int = 8,
+        rtl: bool = False,
     ) -> list[str]:
         """تقسيم النص المنطقي حسب العرض الفعلي بالبكسل، مع إبقاء ترتيب الأسطر من أعلى إلى أسفل."""
+        size_pt = font.actual()["size"]
+        bold = font.actual()["weight"] == "bold"
+        dpi = self.canvas.winfo_fpixels("1i")
         lines: list[str] = []
         cur = ""
         for word in text.split():
             candidate = f"{cur} {word}".strip()
-            measured = shape_arabic(candidate, rtl=True) if rtl else candidate
-            if cur and font.measure(measured) > max_px:
+            measured = (
+                text_width(candidate, size_pt=size_pt, dpi=dpi, bold=bold)
+                if rtl else font.measure(candidate)
+            )
+            if cur and measured > max_px:
                 lines.append(cur)
                 cur = word
                 if len(lines) >= max_lines:
@@ -227,27 +222,32 @@ class TranslationOverlay:
     def _render_card(self, loading: bool = False, copied: bool = False, error: bool = False) -> None:
         c = self.canvas
         c.delete("all")
+        self._photos: list[object] = []
         original, translated = self._last_result
         pad = 12
         max_w = 440
         min_w = 200
         avail_w = max_w - pad * 2
 
-        rtl = any("\u0600" <= ch <= "\u06ff" for ch in translated) or loading
-        orig_display = (self._wrap_pixels(original, self.orig_font, avail_w, 2)
+        rtl = has_arabic(translated) or loading
+        orig_rtl = has_arabic(original)
+        orig_display = (self._wrap_pixels(original, self.orig_font, avail_w, 2, rtl=orig_rtl)
                         if self.show_original else [])
         trans_text = "جارٍ الترجمة..." if loading else translated
         trans_lines = self._wrap_pixels(trans_text, self.trans_font, avail_w, 8, rtl=rtl)
 
+        dpi = self.canvas.winfo_fpixels("1i")
         widest = max(
-            [self.orig_font.measure(s) for s in orig_display]
-            + [self.trans_font.measure(shape_arabic(s, rtl=rtl)) for s in trans_lines]
+            [text_width(s, size_pt=self.orig_font.actual()["size"], dpi=dpi)
+             if orig_rtl else self.orig_font.measure(s) for s in orig_display]
+            + [text_width(s, size_pt=self.trans_font.actual()["size"], dpi=dpi, bold=True)
+               if rtl else self.trans_font.measure(s) for s in trans_lines]
             + [120]
         )
         w = int(min(max_w, max(min_w, widest + pad * 2)))
         # إعادة التغليف على العرض النهائي للبطاقة
         inner_w = w - pad * 2
-        orig_display = (self._wrap_pixels(original, self.orig_font, inner_w, 2)
+        orig_display = (self._wrap_pixels(original, self.orig_font, inner_w, 2, rtl=orig_rtl)
                         if self.show_original else [])
         trans_lines = self._wrap_pixels(trans_text, self.trans_font, inner_w, 8, rtl=rtl)
 
@@ -274,20 +274,37 @@ class TranslationOverlay:
         if orig_display:
             round_rect(8, y, w - 8, y + orig_h, 7, fill=BG_INNER, outline="")
             for i, line in enumerate(orig_display):
-                c.create_text(
-                    pad, y + 3 + i * self.orig_line_h + self.orig_line_h // 2,
-                    anchor="w", text=line, fill=TEXT_SUB, font=self.orig_font, justify="left",
-                )
+                cy = y + 3 + i * self.orig_line_h + self.orig_line_h // 2
+                if orig_rtl:
+                    pic = get_photo(
+                        line, size_pt=self.orig_font.actual()["size"], dpi=dpi,
+                        fg=TEXT_SUB, bg=BG_INNER,
+                    )
+                    self._photos.append(pic)
+                    c.create_image(w - pad, cy, anchor="e", image=pic)
+                else:
+                    c.create_text(
+                        pad, cy, anchor="w", text=line, fill=TEXT_SUB,
+                        font=self.orig_font, justify="left",
+                    )
             y += orig_h + 8
         else:
             y += 4
 
         for line in trans_lines:
-            c.create_text(
-                (w - pad) if rtl else pad, y + line_h // 2,
-                anchor="e" if rtl else "w", text=shape_arabic(line, rtl=rtl),
-                fill=TEXT_MAIN, font=self.trans_font, justify="right" if rtl else "left",
-            )
+            cy = y + line_h // 2
+            if rtl:
+                pic = get_photo(
+                    line, size_pt=self.trans_font.actual()["size"], dpi=dpi,
+                    family="Segoe UI", bold=True, fg=TEXT_MAIN, bg=BG,
+                )
+                self._photos.append(pic)
+                c.create_image(w - pad, cy, anchor="e", image=pic)
+            else:
+                c.create_text(
+                    pad, cy, anchor="w", text=line, fill=TEXT_MAIN,
+                    font=self.trans_font, justify="left",
+                )
             y += line_h
 
         # شريط الأزرار
@@ -304,8 +321,17 @@ class TranslationOverlay:
             color = ACCENT if (key == "pin" and self._pinned) else TEXT_SUB
             tag = f"btn_{key}"
             round_rect(bx, by + 5, bx + bw, h - 7, 6, fill="#1e293b", outline="", tags=tag)
-            c.create_text(bx + bw // 2, by + footer_h // 2, text=label, fill=color,
-                          font=self.btn_font, tags=tag)
+            if has_arabic(label):
+                pic = get_photo(
+                    label, size_pt=self.btn_font.actual()["size"], dpi=dpi,
+                    fg=color, bg="#1e293b",
+                )
+                self._photos.append(pic)
+                c.create_image(bx + bw // 2, by + footer_h // 2, anchor="center",
+                               image=pic, tags=tag)
+            else:
+                c.create_text(bx + bw // 2, by + footer_h // 2, text=label, fill=color,
+                              font=self.btn_font, tags=tag)
             c.tag_bind(tag, "<Button-1>", lambda _e, k=key: self._button_action(k))
             bx += bw + 6
 

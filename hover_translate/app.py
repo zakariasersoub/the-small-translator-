@@ -30,6 +30,7 @@ from .capture import (
 from .config import APP_DIR, ConfigStore
 from .overlay import TranslationOverlay
 from .pdf_viewer import PdfViewer
+from .rtl import set_image_text
 from .translator import TranslationCache, TranslationResult, Translator
 
 DEBUG = os.environ.get("HOVER_TRANSLATE_DEBUG") == "1"
@@ -538,7 +539,7 @@ class SettingsWindow(tk.Toplevel):
         super().__init__(app.root)
         self.app = app
         self.title("إعدادات HoverTranslate")
-        self.geometry("470x680")
+        self.geometry(f"470x{min(1010, self.winfo_screenheight() - 60)}")
         self.resizable(False, False)
         self.configure(bg="#0f172a")
         try:
@@ -567,12 +568,13 @@ class SettingsWindow(tk.Toplevel):
         f.pack(fill="both", expand=True)
         f.columnconfigure(0, weight=1)
 
-        ttk.Label(f, text="أداة الترجمة الفورية بالماوس", style="S.TLabel",
-                  font=("Segoe UI Semibold", 16)).grid(row=0, column=0, sticky="w", pady=(0, 4))
-        ttk.Label(f, text="ترجمة الكلمات عند التمرير أو الجمل عند التحديد، مباشرة في نفس المكان",
-                  style="S.TLabel", foreground="#94a3b8", wraplength=410, justify="right").grid(
-                      row=1, column=0, sticky="w", pady=(0, 14)
-                  )
+        title = ttk.Label(f, style="S.TLabel", font=("Segoe UI Semibold", 16))
+        set_image_text(title, "أداة الترجمة الفورية بالماوس", size_pt=16, bold=True, fg="#e2e8f0")
+        title.grid(row=0, column=0, sticky="w", pady=(0, 4))
+        sub = ttk.Label(f, style="S.TLabel", foreground="#94a3b8")
+        set_image_text(sub, "ترجمة الكلمات عند التمرير أو الجمل عند التحديد، مباشرة في نفس المكان",
+                       size_pt=10, fg="#94a3b8", max_px=420)
+        sub.grid(row=1, column=0, sticky="w", pady=(0, 14))
 
         langs = [
             ("تلقائي", "auto"), ("الإنجليزية", "en"), ("العربية", "ar"),
@@ -583,21 +585,28 @@ class SettingsWindow(tk.Toplevel):
         self.tgt_var = tk.StringVar(value=dict((v, k) for k, v in langs).get(cfg.target_lang, "ar"))
         row = ttk.Frame(f, style="S.TFrame")
         row.grid(row=2, column=0, sticky="ew", pady=4)
-        ttk.Label(row, text="من:", style="S.TLabel").pack(side="right", padx=(0, 6))
+        src_lbl = ttk.Label(row, style="S.TLabel")
+        set_image_text(src_lbl, "من:", size_pt=10)
+        src_lbl.pack(side="right", padx=(0, 6))
         ttk.Combobox(row, textvariable=self.src_var, values=[k for k, _ in langs],
                      state="readonly", width=13, style="S.TCombobox").pack(side="right")
-        ttk.Label(row, text="إلى:", style="S.TLabel").pack(side="right", padx=(16, 6))
+        tgt_lbl = ttk.Label(row, style="S.TLabel")
+        set_image_text(tgt_lbl, "إلى:", size_pt=10)
+        tgt_lbl.pack(side="right", padx=(16, 6))
         ttk.Combobox(row, textvariable=self.tgt_var, values=[k for k, _ in langs if k != "auto"],
                      state="readonly", width=13, style="S.TCombobox").pack(side="right")
 
         self.mode_var = tk.StringVar(value=cfg.mode)
-        mode_box = ttk.LabelFrame(f, text="طريقة الترجمة (Ctrl+Alt+M للتبديل السريع)",
-                                  style="S.TFrame", padding=8)
+        mode_box = ttk.Frame(f, style="S.TFrame", padding=8)
         mode_box.grid(row=3, column=0, sticky="ew", pady=(10, 4))
+        mode_title = ttk.Label(mode_box, style="S.TLabel")
+        set_image_text(mode_title, "طريقة الترجمة (Ctrl+Alt+M للتبديل السريع)", size_pt=10)
+        mode_title.pack(anchor="w", pady=(0, 4))
         for key in MODE_ORDER:
-            ttk.Radiobutton(mode_box, text=MODE_LABELS[key], variable=self.mode_var,
-                            value=key, command=self._apply_mode,
-                            style="S.TRadiobutton").pack(anchor="w", pady=2)
+            rb = ttk.Radiobutton(mode_box, variable=self.mode_var, value=key,
+                                 command=self._apply_mode, style="S.TRadiobutton")
+            set_image_text(rb, MODE_LABELS[key], size_pt=10)
+            rb.pack(anchor="w", pady=2)
 
         self.enabled_var = tk.BooleanVar(value=cfg.enabled)
         self.ocr_var = tk.BooleanVar(value=cfg.ocr_enabled)
@@ -616,38 +625,57 @@ class SettingsWindow(tk.Toplevel):
             ("رسم الترجمة داخل صفحة PDF", self.inline_var, self._apply),
             ("تشغيل الأداة مع Windows", startup_var, lambda: self._set_startup(startup_var.get())),
         ]:
-            ttk.Checkbutton(checks, text=text, variable=var, command=cmd,
-                            style="S.TCheckbutton").pack(anchor="w", pady=3)
+            chk = ttk.Checkbutton(checks, variable=var, command=cmd, style="S.TCheckbutton")
+            set_image_text(chk, text, size_pt=10)
+            chk.pack(anchor="w", pady=3)
 
         self.dwell_var = tk.IntVar(value=cfg.dwell_ms)
-        ttk.Label(f, text=f"زمن ثبات الماوس قبل الترجمة: {cfg.dwell_ms} مللي ثانية",
-                  style="S.TLabel").grid(row=5, column=0, sticky="w", pady=(8, 0))
+        dwell_lbl = ttk.Label(f, style="S.TLabel")
+        set_image_text(dwell_lbl, f"زمن ثبات الماوس قبل الترجمة: {cfg.dwell_ms} مللي ثانية",
+                       size_pt=10)
+        dwell_lbl.grid(row=5, column=0, sticky="w", pady=(8, 0))
         ttk.Scale(f, from_=60, to=600, variable=self.dwell_var, command=self._apply,
                   orient="horizontal").grid(row=6, column=0, sticky="ew")
 
         self.hide_var = tk.IntVar(value=cfg.auto_hide_ms)
-        ttk.Label(f, text=f"إخفاء البطاقة تلقائياً بعد: {cfg.auto_hide_ms // 1000} ثوانٍ",
-                  style="S.TLabel").grid(row=7, column=0, sticky="w", pady=(8, 0))
+        hide_lbl = ttk.Label(f, style="S.TLabel")
+        set_image_text(hide_lbl, f"إخفاء البطاقة تلقائياً بعد: {cfg.auto_hide_ms // 1000} ثوانٍ",
+                       size_pt=10)
+        hide_lbl.grid(row=7, column=0, sticky="w", pady=(8, 0))
         ttk.Scale(f, from_=1500, to=15000, variable=self.hide_var, command=self._apply,
                   orient="horizontal").grid(row=8, column=0, sticky="ew")
 
-        ttk.Label(f, text="الاختصارات: Ctrl+Alt+M تبديل الوضع  ·  Ctrl+Alt+T تشغيل/إيقاف\n"
-                          "Ctrl+Alt+P فتح PDF  ·  Ctrl+Alt+Q ترجمة النص المحدد\n"
-                          "Ctrl+Alt+S الإعدادات  ·  Ctrl+Alt+X إغلاق الأداة\n"
-                          "Shift + تمرير لترجمة السطر  ·  زر الماوس الأيمن للقائمة",
-                  style="S.TLabel", foreground="#94a3b8", justify="right",
-                  wraplength=410).grid(row=9, column=0, sticky="w", pady=14)
+        shortcuts = ttk.Label(f, style="S.TLabel", foreground="#94a3b8")
+        set_image_text(
+            shortcuts,
+            "الاختصارات: Ctrl+Alt+M تبديل الوضع\n"
+            "Ctrl+Alt+T تشغيل/إيقاف  ·  Ctrl+Alt+P فتح PDF\n"
+            "Ctrl+Alt+Q ترجمة المحدد  ·  Ctrl+Alt+S الإعدادات\n"
+            "Ctrl+Alt+X إغلاق الأداة  ·  Shift+تمرير لسطر\n"
+            "زر الماوس الأيمن للقائمة",
+            size_pt=10, fg="#94a3b8", max_px=430, align="right",
+        )
+        shortcuts.grid(row=9, column=0, sticky="w", pady=14)
 
         btns = ttk.Frame(f, style="S.TFrame")
         btns.grid(row=10, column=0, sticky="ew")
-        ttk.Button(btns, text="📂 فتح PDF", style="S.TButton",
-                   command=self.app.open_pdf).pack(side="right", padx=4)
-        ttk.Button(btns, text="🗑 مسح الذاكرة", style="S.TButton",
-                   command=self._clear_cache).pack(side="right", padx=4)
-        ttk.Button(btns, text="✔ حفظ وإغلاق", style="S.TButton",
-                   command=self.withdraw).pack(side="left", padx=4)
-        self.status = ttk.Label(f, text="", style="S.TLabel", foreground="#38bdf8")
+        for key, label, side in [
+            ("pdf", "📂 فتح PDF", "right"),
+            ("clear", "🗑 مسح الذاكرة", "right"),
+            ("save", "✔ حفظ وإغلاق", "left"),
+        ]:
+            btn = ttk.Button(btns, style="S.TButton", command={
+                "pdf": self.app.open_pdf,
+                "clear": self._clear_cache,
+                "save": self.withdraw,
+            }[key])
+            set_image_text(btn, label, size_pt=10, fg="#f8fafc", bg="#1e293b")
+            btn.pack(side=side, padx=4)
+        self.status = ttk.Label(f, style="S.TLabel", foreground="#38bdf8")
         self.status.grid(row=11, column=0, sticky="w", pady=10)
+
+    def _set_status(self, text: str) -> None:
+        set_image_text(self.status, text, size_pt=10, fg="#38bdf8")
 
     def refresh_mode(self) -> None:
         self.mode_var.set(self.app.config.get().mode)
@@ -712,8 +740,8 @@ class SettingsWindow(tk.Toplevel):
         self.app.overlay.show_original = bool(self.show_orig_var.get())
         if self.app.pdf_viewer is not None and self.app.pdf_viewer.winfo_exists():
             self.app.pdf_viewer.sync_inline()
-        self.status.configure(text="تم حفظ الإعدادات")
+        self._set_status("تم حفظ الإعدادات")
 
     def _clear_cache(self) -> None:
         n = self.app.cache.clear()
-        self.status.configure(text=f"تم مسح {n} ترجمة محفوظة")
+        self._set_status(f"تم مسح {n} ترجمة محفوظة")

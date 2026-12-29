@@ -7,7 +7,7 @@ import threading
 import tkinter as tk
 from collections import OrderedDict, defaultdict
 from pathlib import Path
-from tkinter import filedialog, font, ttk
+from tkinter import filedialog, ttk
 from typing import Callable
 
 import pymupdf as fitz  # PyMuPDF
@@ -15,7 +15,7 @@ from PIL import Image, ImageTk
 
 from .capture import WordHit, clean_word, _valid_word
 from .config import ConfigStore
-from .overlay import shape_arabic
+from .rtl import get_photo, set_image_text, text_width
 from .translator import Translator
 
 
@@ -83,26 +83,38 @@ class PdfViewer(tk.Toplevel):
                         borderwidth=0, padding=(8, 5))
         style.map("Dark.TButton", background=[("active", "#334155")])
         style.configure("Dark.TLabel", background="#0f172a", foreground="#e2e8f0")
+        style.configure("Dark.TCheckbutton", background="#0f172a", foreground="#e2e8f0")
 
         bar = ttk.Frame(self, style="Dark.TFrame", padding=8)
         bar.pack(fill="x")
 
-        ttk.Button(bar, text="📂 فتح PDF", style="Dark.TButton", command=self.open_file).pack(side="right", padx=3)
+        def ar_button(parent: tk.Misc, label: str, command: Callable[[], None], **kw: object) -> ttk.Button:
+            btn = ttk.Button(parent, style="Dark.TButton", command=command, **kw)
+            set_image_text(btn, label, size_pt=10, fg="#e2e8f0", bg="#1e293b")
+            return btn
+
+        def ar_check(parent: tk.Misc, label: str, variable: tk.BooleanVar,
+                     command: Callable[[], None] | None = None) -> ttk.Checkbutton:
+            chk = ttk.Checkbutton(parent, variable=variable, command=command,
+                                  style="Dark.TCheckbutton")
+            set_image_text(chk, label, size_pt=10)
+            return chk
+
+        ar_button(bar, "📂 فتح PDF", self.open_file).pack(side="right", padx=3)
         ttk.Button(bar, text="−", style="Dark.TButton", width=3,
                    command=lambda: self.set_zoom(self.zoom - 0.2)).pack(side="left", padx=2)
         self.zoom_label = ttk.Label(bar, text="140%", style="Dark.TLabel", width=6, anchor="center")
         self.zoom_label.pack(side="left", padx=2)
         ttk.Button(bar, text="+", style="Dark.TButton", width=3,
                    command=lambda: self.set_zoom(self.zoom + 0.2)).pack(side="left", padx=2)
-        ttk.Button(bar, text="ملاءمة العرض", style="Dark.TButton",
-                   command=self.fit_width).pack(side="left", padx=6)
+        ar_button(bar, "ملاءمة العرض", self.fit_width).pack(side="left", padx=6)
 
         self.inline_var = tk.BooleanVar(value=bool(self.config.get().inline_pdf_translation))
-        ttk.Checkbutton(bar, text="ترجمة داخل الصفحة (الصفحة كاملة)", variable=self.inline_var,
-                        command=self._on_inline_toggle).pack(side="left", padx=8)
+        ar_check(bar, "ترجمة داخل الصفحة (الصفحة كاملة)", self.inline_var,
+                 self._on_inline_toggle).pack(side="left", padx=8)
 
         self.hover_var = tk.BooleanVar(value=True)
-        ttk.Checkbutton(bar, text="ترجمة عند التمرير", variable=self.hover_var).pack(side="left", padx=4)
+        ar_check(bar, "ترجمة عند التمرير", self.hover_var).pack(side="left", padx=4)
 
         self.page_label = ttk.Label(bar, text="— / —", style="Dark.TLabel")
         self.page_label.pack(side="right", padx=6)
@@ -112,11 +124,15 @@ class PdfViewer(tk.Toplevel):
                    command=lambda: self.go_page(self.page_no - 1)).pack(side="right", padx=2)
 
         self.path_label = ttk.Label(
-            self,
-            text="اسحب ملف PDF أو افتحه · مرّر لترجمة كلمة · اسحب لتحديد جملة · يمين للقائمة",
-            style="Dark.TLabel", anchor="w", padding=(12, 4),
+            self, style="Dark.TLabel", anchor="w", padding=(12, 4),
+        )
+        self._set_path_label(
+            "اسحب ملف PDF أو افتحه · مرّر لترجمة كلمة · اسحب لتحديد جملة · يمين للقائمة"
         )
         self.path_label.pack(fill="x")
+
+    def _set_path_label(self, text: str) -> None:
+        set_image_text(self.path_label, text, size_pt=10, bg="#0f172a", max_px=1050)
 
         wrap = ttk.Frame(self, style="Dark.TFrame")
         wrap.pack(fill="both", expand=True, padx=6, pady=(0, 6))
@@ -204,7 +220,7 @@ class PdfViewer(tk.Toplevel):
         try:
             doc = fitz.open(path)
         except Exception as exc:  # noqa: BLE001
-            self.path_label.configure(text=f"تعذّر فتح الملف: {exc}")
+            self._set_path_label(f"تعذّر فتح الملف: {exc}")
             return
         if self.doc:
             self.doc.close()
@@ -214,7 +230,7 @@ class PdfViewer(tk.Toplevel):
         self._cache.clear()
         self.dismiss_selection()
         self.config.add_recent_pdf(path)
-        self.path_label.configure(text=Path(path).name)
+        self._set_path_label(Path(path).name)
         self.render_page()
 
     def go_page(self, n: int) -> None:
@@ -500,26 +516,26 @@ class PdfViewer(tk.Toplevel):
         if not self.inline_var.get() or not self._page_trans or not self.lines:
             return
         base_size = max(8, int(10 * self.zoom))
-        ar_font = font.Font(family="Segoe UI Semibold", size=base_size)
+        dpi = self.canvas.winfo_fpixels("1i")
+        self._inline_photos = []
         for x0, y0, x1, y1, text in self.lines:
             tr = self._page_trans.get(text)
             if not tr:
                 continue
             X0, Y0, X1, Y1 = self._to_canvas(x0, y0, x1, y1)
             width = max(20, X1 - X0 - 6)
-            shaped = shape_arabic(tr)
-            ar_font.configure(size=base_size)
             size = base_size
-            while size > 6 and ar_font.measure(shaped) > width:
+            while size > 6 and text_width(tr, size_pt=size, dpi=dpi, bold=True) > width:
                 size -= 1
-                ar_font.configure(size=size)
+            pic = get_photo(tr, size_pt=size, dpi=dpi, bold=True,
+                            fg="#0f172a", bg="#dbeafe")
+            self._inline_photos.append(pic)
             self.canvas.create_rectangle(
                 X0 - 2, Y0 - 1, X1 + 2, Y1 + 1,
                 fill="#dbeafe", outline="#3b82f6", tags="inline",
             )
-            self.canvas.create_text(
-                X1 - 2, (Y0 + Y1) / 2, anchor="e", text=shaped, fill="#0f172a",
-                font=ar_font, tags="inline",
+            self.canvas.create_image(
+                X1 - 2, (Y0 + Y1) / 2, anchor="e", image=pic, tags="inline",
             )
         try:
             self.canvas.tag_raise("highlight")
